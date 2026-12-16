@@ -49,6 +49,70 @@ respons `{token,user}` → cookie `tokkey = Bearer <token>` (berlaku ~360 hari).
 Untuk download comix.li butuh browser dengan remote debugging (mis. Steel Browser di
 `http://127.0.0.1:9222`, override `--cdp` / env `CDP_URL`).
 
+## Contoh lengkap: nhentai ke Softkomik
+
+1. **Install** repo dan CLI:
+
+   ```bash
+   git clone https://github.com/Arybil/manga-translate-pack.git
+   cd manga-translate-pack
+   bash install.sh
+   pip install requests websockets
+   ```
+
+2. **Siapkan sesi Softkomik** di `~/.softkomik.env`. Isi `SOFTKOMIK_COOKIE` dengan nilai cookie
+   `tokkey` yang diawali `Bearer `, lalu batasi izin file:
+
+   ```bash
+   nano ~/.softkomik.env
+   chmod 600 ~/.softkomik.env
+   mt --help
+   ```
+
+   Akun Softkomik harus sudah punya komik tujuan. Ambil slug dari URL dashboard komik, misalnya
+   `member.softkomik.co/dashboard/my-komik/<slug>`.
+
+3. **Cari gallery** dari terminal. Ganti teks pencarian sesuai kebutuhan; hasil menampilkan ID,
+   jumlah halaman, dan judul:
+
+   ```bash
+   mt search "kata kunci" --limit 10
+   ```
+
+4. **Download tanpa AI** dengan ID hasil pencarian. File halaman masuk ke
+   `~/downloads/nhentai/<id>_<judul>/`, dan CBZ dibuat di direktori induknya:
+
+   ```bash
+   mt nhentai-download <id>
+   ```
+
+   Untuk memeriksa hasil, jalankan `ls -lh ~/downloads/nhentai/`. Gallery bertag `lolicon` atau
+   `shotacon` ditolak oleh downloader.
+
+5. **Jalankan translate, package, dan upload** dengan URL sumber dan slug komik tujuan:
+
+   ```bash
+   mt nhentai "https://nhentai.net/g/<id>/" --slug <slug-komik>
+   ```
+
+   Perintah ini memakai chapter berikutnya secara otomatis jika `--chapter` tidak diberikan.
+   Untuk berhenti setelah translate dan membuat CBZ tanpa upload:
+
+   ```bash
+   mt nhentai "https://nhentai.net/g/<id>/" --slug <slug-komik> --no-upload
+   ```
+
+   Translate menggunakan 1 AI credit per halaman. Jika tidak memakai `--no-upload`, periksa hasil
+   upload setelah proses selesai.
+
+6. **Verifikasi chapter** di Softkomik:
+
+   ```bash
+   mt status <slug-komik>
+   ```
+
+   Perintah menampilkan jumlah chapter, chapter terbaru, dan jumlah file tiap chapter.
+
 ## Pakai (CLI manual)
 
 ```bash
