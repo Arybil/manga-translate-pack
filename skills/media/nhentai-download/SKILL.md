@@ -22,6 +22,8 @@ save / ambil semua. Also for resume — existing files are skipped.
 ```bash
 python3 scripts/nhentai_dl.py 192845
 python3 scripts/nhentai_dl.py https://nhentai.net/g/192845/1/ --out ~/downloads/nhentai --workers 6
+mt search "kata kunci"
+mt nhentai-download 192845
 ```
 
 Output: `~/downloads/nhentai/<id>_<slug>/NNN.<ext>` + `<id>_<slug>.cbz` (store-only).
@@ -52,4 +54,4 @@ Output: `~/downloads/nhentai/<id>_<slug>/NNN.<ext>` + `<id>_<slug>.cbz` (store-o
 ## Note
 
 - Doc ini satu-satunya sumber untuk nhentai; pipeline lanjutnya ada di `manga-auto-translate`.
-- Konten `lolicon`/`shotacon` ditolak — jangan download/translate/upload judul dengan tag itu.
+- Konten bertag `lolicon`/`shotacon` ditolak — jangan download/translate/upload judul dengan tag itu.

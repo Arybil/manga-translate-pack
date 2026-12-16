@@ -61,6 +61,17 @@ def main() -> None:
 
     gid = gallery_id(args.target)
     ga = json.loads(fetch(API.format(id=gid)).decode())
+    tags = ga.get("tags") or []
+    blocked_tags = {
+        tag.get("name", "").casefold()
+        for tag in tags
+        if isinstance(tag, dict) and isinstance(tag.get("name"), str)
+    } & {"lolicon", "shotacon"}
+    if blocked_tags:
+        sys.exit(
+            "gallery has unsupported tag(s): " + ", ".join(sorted(blocked_tags))
+        )
+
     title = ga.get("title") or {}
     slug = slugify(title.get("pretty") or title.get("english") or gid)
     pages = ga.get("pages") or []

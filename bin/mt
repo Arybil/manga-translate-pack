@@ -235,6 +235,22 @@ def cmd_status(a):
         print("balance: ?", e)
 
 
+def cmd_search(a):
+    cmd = [sys.executable, find_script("nhentai_search.py"), *a.query,
+           "--limit", str(a.limit), "--page", str(a.page)]
+    if a.json:
+        cmd += ["--json"]
+    sys.exit(run(cmd).returncode)
+
+
+def cmd_nhentai_download(a):
+    cmd = [sys.executable, find_script("nhentai_dl.py"), a.target,
+           "--out", os.path.expanduser(a.out), "--workers", str(a.workers)]
+    if a.no_cbz:
+        cmd += ["--no-cbz"]
+    sys.exit(run(cmd).returncode)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="mt", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -262,6 +278,20 @@ def main():
     p.add_argument("--workers", type=int, default=2)
     p.add_argument("--no-upload", action="store_true")
     p.set_defaults(func=cmd_nhentai)
+
+    p = sub.add_parser("search", help="cari gallery nhentai tanpa AI")
+    p.add_argument("query", nargs="+", help="kata kunci pencarian")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_search)
+
+    p = sub.add_parser("nhentai-download", help="download & package gallery nhentai tanpa AI")
+    p.add_argument("target", help="id gallery atau URL nhentai.net/g/<id>/")
+    p.add_argument("--out", default=os.path.expanduser("~/downloads/nhentai"))
+    p.add_argument("--workers", type=int, default=6)
+    p.add_argument("--no-cbz", action="store_true")
+    p.set_defaults(func=cmd_nhentai_download)
 
     p = sub.add_parser("download", help="download chapter comix.li saja")
     p.add_argument("url")

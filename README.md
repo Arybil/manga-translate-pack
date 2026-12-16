@@ -68,6 +68,10 @@ mt batch pairs.txt --slug <komik-slug> [--title "Judul"]
 # nhentai full flow
 mt nhentai 192845 --slug <komik-slug> [--chapter <n>]
 
+# cari tanpa AI, lalu download raw/cbz tanpa AI
+mt search "judul atau kata kunci" [--limit 20] [--page 1]
+mt nhentai-download 192845 [--workers 6] [--no-cbz]
+
 # cek state komik + balance
 mt status <komik-slug>
 ```
@@ -92,7 +96,7 @@ Setelah `install.sh`, skill tersedia di Hermes: `manga-auto-translate`, `comix-l
   masuk — verifikasi lewat `GET /api/member/my-komik/<slug>`, jangan upload ulang.
 - Komik tujuan harus sudah ada di akun. Bikin baru:
   `python3 ~/softkomik_create_comic.py --title "…" --author "…" --genres "Action,Fantasy" --cover <halaman1>`.
-- Konten `lolicon`/`shotacon` tidak didukung.
+- Konten bertag `lolicon`/`shotacon` tidak didukung.
 
 ## .gitignore
 
