@@ -7,11 +7,12 @@ langsung dari terminal (`mt` CLI).
 ## Isi
 
 ```
-bin/mt                       # CLI: comix | nhentai | download | translate | upload | batch | status
+bin/mt                       # CLI: comix | nhentai | search | nhentai-download | download | translate | upload | batch | status
 scripts/
   comix_cdp.py               # download chapter comix.li via CDP (standalone, butuh browser :9222)
   comix_dl_helper.py         # helper download comix untuk dipakai di dalam browser_exec (Hermes)
   nhentai_dl.py              # download gallery nhentai (API v2, HTTP murni)
+  nhentai_search.py          # cari gallery nhentai lewat API v2
   manga_to_translate.py      # orkestrator nhentai: download → resolve slug → translate → cbz → upload
   softkomik_ai_translate.py  # translate per halaman (1 AI credit/halaman)
   softkomik_upload_chapter.py# upload zip chapter ke komik (background job)
@@ -68,9 +69,14 @@ mt batch pairs.txt --slug <komik-slug> [--title "Judul"]
 # nhentai full flow
 mt nhentai 192845 --slug <komik-slug> [--chapter <n>]
 
-# cari tanpa AI, lalu download raw/cbz tanpa AI
-mt search "judul atau kata kunci" [--limit 20] [--page 1]
-mt nhentai-download 192845 [--workers 6] [--no-cbz]
+# cari gallery (hasil: ID, jumlah halaman, judul; --json untuk output JSON)
+mt search "judul atau kata kunci" --limit 20 --page 1
+
+# download gallery dan buat CBZ tanpa AI translate atau upload
+mt nhentai-download 192845
+mt nhentai-download "https://nhentai.net/g/192845/" --out ~/downloads/nhentai --workers 6
+# opsional: hanya simpan halaman, tanpa membuat CBZ
+mt nhentai-download 192845 --no-cbz
 
 # cek state komik + balance
 mt status <komik-slug>
@@ -94,9 +100,10 @@ Setelah `install.sh`, skill tersedia di Hermes: `manga-auto-translate`, `comix-l
   `99999.webp`). Normal.
 - Job upload bisa `gone` dari `chapter-upload-jobs` (list server dipotong) padahal chapter sudah
   masuk — verifikasi lewat `GET /api/member/my-komik/<slug>`, jangan upload ulang.
+- `mt search` dan `mt nhentai-download` adalah alur manual tanpa AI; downloader menolak gallery
+  yang respons API-nya memuat tag `lolicon` atau `shotacon`.
 - Komik tujuan harus sudah ada di akun. Bikin baru:
   `python3 ~/softkomik_create_comic.py --title "…" --author "…" --genres "Action,Fantasy" --cover <halaman1>`.
-- Konten bertag `lolicon`/`shotacon` tidak didukung.
 
 ## .gitignore
 
