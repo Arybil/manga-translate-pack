@@ -1,0 +1,7 @@
+*.env
+*.cbz
+*.log
+downloads/
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,135 @@
+---
+name: manga-auto-translate
+description: "Use when auto-translating a downloaded manga end to end."
+version: 2.0.0
+author: "Hermes (HUMANISTYZERO)"
+license: MIT
+metadata:
+  hermes:
+    tags: [manga, nhentai, comix, softkomik, pipeline, translate]
+    related_skills: [comix-li-download, nhentai-download, softkomik-ai-translate]
+---
+
+# Manga auto-translate pipeline (download → translate → upload)
+
+## When to Use
+
+User drops a manga link (comix.li chapter / nhentai gallery) plus a Softkomik comic slug
+(`member.softkomik.co/dashboard/my-komik/<slug>`) and wants the chapter translated to Indonesian
+and uploaded. Deliverable = translated page images + .cbz, chapter live on Softkomik — not a plan.
+
+## Flow (2 sumber, 1 tujuan)
+
+```
+comix.li chapter ──(browser/CDP)──┐
+                                  ├─> translate (Softkomik AI, 1 credit/hal) ─> .cbz ─> upload chapter ─> poll job ─> verify
+nhentai gallery ──(API v2 HTTP)───┘
+```
+
+Tiga script inti (semua di `scripts/`, ada di `$MT_SCRIPTS` / `~/` / `.local/share/manga-translate-pack/scripts`):
+
+| script | fungsi |
+|---|---|
+| `comix_cdp.py` | download chapter comix.li lewat CDP (standalone, butuh browser :9222) |
+| `softkomik_ai_translate.py` | translate per halaman → `<out>/NNN_id.<ext>` + `translate.jsonl` |
+| `softkomik_upload_chapter.py` | zip `softkomik-0001.<ext>` → POST add-chapter (job background) |
+| `manga_to_translate.py` | orkestrator nhentai (download + resolve slug + translate + cbz + upload) |
+| `run_batch_chapters.py` | loop `pairs.txt` (`<cid> <chapter>`): translate → cbz → upload → poll |
+| `softkomik_create_comic.py` | bikin judul baru kalau slug belum ada |
+
+## Cara tercepat: CLI `mt`
+
+```bash
+# satu chapter comix.li penuh (download + translate + cbz + upload + verify)
+mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" --slug <komik-slug> --chapter <n>
+
+mt status <komik-slug>          # chapter, latest, balance
+mt download "<comix-url>" [--out DIR]
+mt translate DIR --slug <slug> [--workers 4] [--limit 2]
+mt upload DIR --slug <slug> --chapter N [--title "Judul"]
+mt batch pairs.txt --slug <slug> [--title "Judul"]
+mt nhentai 192845 --slug <slug> [--chapter N]
+```
+
+`--title` kosong = diambil otomatis dari detail komik. `--note` default KOSONG (user minta cukup
+nomor chapter saja).
+
+## Tanpa CLI (script langsung)
+
+```bash
+# comix.li: download dulu (1 chapter per call)
+python3 scripts/comix_cdp.py "https://comix.li/title/<slug>/<cid>-chapter-N" --out ~/downloads/comix/<cid>
+# translate
+python3 scripts/softkomik_ai_translate.py --dir ~/downloads/comix/<cid> --slug <slug> \
+    --out ~/downloads/comix/<cid>_id --translator deepseek --workers 4
+# cbz (store-only)
+cd ~/downloads/comix/<cid>_id && zip -q -0 ../<cid>_id_translated.cbz *_id.*
+# upload (nomor chapter = nomor di URL comix)
+python3 scripts/softkomik_upload_chapter.py --dir ~/downloads/comix/<cid>_id \
+    --slug <slug> --title "<judul>" --chapter <n> [--note ""]
+
+# nhentai full flow
+python3 scripts/manga_to_translate.py https://nhentai.net/g/192845/1/ [--slug <slug>] [--limit 2]
+```
+
+Output: `~/downloads/nhentai/<id>_<slug>/` & `<id>_<slug>_id/`, atau `~/downloads/comix/<cid>/` &
+`<cid>_id/`, cbz `<...>_translated.cbz`. Upload: `202` → poll job → `completed` → chapter tampil
+di `GET /api/member/my-komik/<slug>`.
+
+## Comix.li: ambil daftar chapter
+
+Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href*="-chapter-"]`:
+`/title/<slug>/<cid>-chapter-<n>` → pasangan `("<cid>", "<n>")`. Ambil lewat browser (Cloudflare).
+
+## Prasyarat
+
+- `~/.softkomik.env` mode 600: `SOFTKOMIK_COOKIE=<nilai cookie tokkey apa adanya, sudah termasuk "Bearer ">`
+  + `SOFTKOMIK_EMAIL`. Sesi kedaluwarsa → `POST /api/login {email,password}` → tulis ulang cookie.
+- Komik tujuan **sudah ada** di akun. Belum ada → `softkomik_create_comic.py` (cover = halaman 1
+  yang benar-benar ada; cek ekstensinya dulu) → slug dibentuk server `<judul>-bahasa-indonesia`.
+- `pip install requests` (+ `websockets` untuk comix CDP).
+- Cek kesiapan: jangan jawab dari ingatan — probe: script ada, env mode 600, `GET
+  /api/member/my-komik` balas 200.
+
+## Biaya & throughput
+
+- Translate = **1 AI credit / halaman** dari pool `credits` (~200k), bukan saldo USD.
+- 4 worker ≈ 2–3 s/halaman (112 hal ≈ 3,5 menit). Resume: halaman yang sudah ada di folder output
+  dilewati (0 credit); `--force` untuk render ulang. **Resume bergantung pada `--out`, bukan URL** —
+  kalau mengulang, pin `--out` yang sama.
+- Upload job: 27 hal ≈ 1–2 menit, 100+ hal ≈ 2–4 menit `processing` sebelum `completed`.
+- Banyak chapter → `run_batch_chapters.py` / `mt batch` di background
+  (`terminal(background=true, notify=true)`), poll log.
+
+## Jebakan operasional
+
+- **Job upload bisa hilang dari `/api/member/chapter-upload-jobs`** (list server dipotong; job lama
+  `gone` padahal chapter sudah masuk). Jangan anggap gagal — cek detail komik: chapter dengan nomor
+  itu ada dan `imageSrc` terisi = completed. `run_batch_chapters.py` / `mt` sudah menangani ini.
+- **Ekstensi hasil ikut sumber** (`.webp` → `.webp`). Jangan hardcode `.jpg`.
+- **Halaman tinggi dipecah server**: N halaman sumber → ~2N file (`-part-0001/-part-0002` + banner
+  `99999.webp`). Normal, bukan duplikat. Verifikasi pakai jumlah halaman sumber, bukan `imageSrc`.
+- **Download comix harus dari page context** (Cloudflare 403 untuk curl). Lazy-load hanya jalan
+  kalau `.rpage-progress__seg` diklik 1× per halaman (1 detik cukup) — scroll sintetis tidak memicu.
+- **Satu chapter comix per browser call** (chapter 25–100 hal ≈ 1–2 menit). Di Hermes `browser_exec`
+  + `~/comix_dl_helper.py`; standalone pakai `comix_cdp.py` (CDP :9222). Chapter 70–100 hal: max 2
+  per call; chapter ~27 hal: 3 per call aman.
+- **Reader kosong** (`segments=0`) bukan 404 — reload/navigate ulang lalu tunggu.
+- **Browser daemon timeout** saat RAM penuh: tutup tab lewat CDP (`/json/list` → `/json/close/<id>`)
+  lalu reload harness; file yang sudah tertulis tetap ada, lanjutkan chapter yang terputus.
+- **SFX Jepang** tidak diterjemahkan default; kirim `--prompt "terjemahkan semua onomatopoeia"` kalau
+  diminta. Cek 1 halaman dengan vision sebelum klaim "bersih" — overlay bisa bertumpuk di sampul.
+
+## Verify sebelum lapor
+
+1. Jumlah `*_id.<ext>` == jumlah halaman sumber; magic bytes valid (JPEG/PNG/WEBP).
+2. `selesai: ok=N fail=0 credit_terpakai=N`.
+3. Upload: job `completed` (atau chapter ada + `imageSrc` terisi kalau job `gone`).
+4. Detail komik: `chapters` bertambah, `latest_chapter` sesuai, tidak ada nomor bolong.
+5. Kutip 2–3 pasangan `originalText → text` dari `translate.jsonl`.
+
+## Format laporan ke user
+
+Angka + path saja, daftar pendek: halaman + MB, ok/fail + credit terpakai, chapter + id + jumlah
+file, state (jumlah chapter, latest), path output + `.cbz`. Tanpa paragraf penjelasan, tanpa saran
+tambahan kecuali diminta.

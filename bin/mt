@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""mt — CLI manual manga translate pack (comix.li / nhentai -> Softkomik AI Translate -> upload).
+
+Contoh:
+  mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" --slug <komik-slug> --chapter 12
+  mt nhentai 192845 --slug <komik-slug>
+  mt download "<comix-url>" [--out DIR]
+  mt translate DIR --slug <komik-slug> [--workers 4]
+  mt upload DIR --slug <komik-slug> --chapter 12 [--title "Judul"]
+  mt batch pairs.txt --slug <komik-slug> [--title "Judul"]
+  mt status <komik-slug>
+
+Env file: ~/.softkomik.env  (SOFTKOMIK_COOKIE=Bearer <token>, SOFTKOMIK_EMAIL=...)
+Browser untuk comix: CDP di http://127.0.0.1:9222 (override: --cdp / env CDP_URL).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HOME = os.path.expanduser("~")
+ENV_FILE = os.path.join(HOME, ".softkomik.env")
+BASE = "https://member.softkomik.co"
+
+
+def find_script(name: str) -> str:
+    cands = [
+        os.environ.get("MT_SCRIPTS", ""),
+        os.path.join(HERE, "..", "scripts"),
+        os.path.join(HERE, "scripts"),
+        HOME,
+        os.path.join(HOME, ".local/share/manga-translate-pack/scripts"),
+        os.path.join(HOME, ".hermes/skills/media/nhentai-download/scripts"),
+    ]
+    for d in cands:
+        if d and os.path.exists(os.path.join(d, name)):
+            return os.path.join(d, name)
+    sys.exit(f"script '{name}' tidak ditemukan (set MT_SCRIPTS ke folder scripts)")
+
+
+def softkomik_env() -> dict:
+    out = {}
+    if os.path.exists(ENV_FILE):
+        for line in open(ENV_FILE):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    return out
+
+
+def api(path: str, method: str = "GET", body: bytes | None = None, headers: dict | None = None):
+    env = softkomik_env()
+    ck = env.get("SOFTKOMIK_COOKIE", "")
+    h = {"Cookie": "tokkey=" + ck, "User-Agent": "Mozilla/5.0", "Accept": "application/json"}
+    if headers:
+        h.update(headers)
+    req = urllib.request.Request(BASE + path, headers=h, method=method, data=body)
+    with urllib.request.urlopen(req, timeout=60) as r:
+        txt = r.read().decode("utf-8", "replace")
+    try:
+        return json.loads(txt)
+    except Exception:
+        return {"raw": txt}
+
+
+def comic_detail(slug: str) -> dict:
+    return api(f"/api/member/my-komik/{slug}")
+
+
+def comic_title(slug: str) -> str:
+    try:
+        return ((comic_detail(slug).get("data") or {}).get("title") or slug).strip()
+    except Exception:
+        return slug
+
+
+def run(cmd: list[str], capture: bool = False, check: bool = False):
+    p = subprocess.run(cmd, text=True, capture_output=capture)
+    if check and p.returncode != 0:
+        sys.exit(f"gagal: {' '.join(cmd)}")
+    return p
+
+
+def poll_job(jid: str, slug: str, chapter: str, timeout: int = 900) -> str:
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            jobs = api("/api/member/chapter-upload-jobs").get("data") or []
+        except Exception:
+            jobs = []
+        j = [x for x in jobs if x.get("job_id") == jid]
+        if not j:
+            if chapter_in_comic(slug, chapter):
+                return "completed (job hilang dari list, chapter terverifikasi)"
+            time.sleep(10)
+            continue
+        st = j[0].get("status")
+        if st in ("completed", "failed"):
+            return st
+        time.sleep(10)
+    return "timeout"
+
+
+def chapter_in_comic(slug: str, chapter: str) -> bool:
+    try:
+        d = comic_detail(slug)
+        for c in (d.get("chapters") or []):
+            if str(c.get("chapter", "")).isdigit() and int(c["chapter"]) == int(chapter):
+                return bool(c.get("imageSrc"))
+    except Exception:
+        pass
+    return False
+
+
+def do_upload(img_dir: str, slug: str, chapter: str, title: str | None = None) -> bool:
+    title = title or comic_title(slug)
+    p = run([sys.executable, find_script("softkomik_upload_chapter.py"), "--dir", img_dir,
+             "--slug", slug, "--title", title, "--chapter", str(chapter)], capture=True)
+    out = (p.stdout or "") + (p.stderr or "")
+    print(out.strip())
+    m = re.search(r'"job_id": "([0-9a-f]+)"', out)
+    if p.returncode != 0 or not m:
+        return False
+    st = poll_job(m.group(1), slug, str(chapter))
+    print(f"upload: {st}")
+    return st.startswith("completed")
+
+
+def make_cbz(img_dir: str) -> str | None:
+    img_dir = img_dir.rstrip("/")
+    cbz = img_dir + "_translated.cbz"
+    files = [f for f in os.listdir(img_dir) if "_id." in f]
+    if not files:
+        return None
+    cmd = ["zip", "-q", "-0", cbz] + sorted(files)
+    subprocess.run(cmd, cwd=img_dir)
+    return cbz
+
+
+def cmd_comix(a):
+    cid = re.search(r"/(\d+)-chapter-\d+", a.url).group(1)
+    out = os.path.expanduser(a.out or f"~/downloads/comix/{cid}")
+    sys.path.insert(0, os.path.dirname(find_script("comix_cdp.py")))
+    import comix_cdp
+    r = comix_cdp.download_chapter(a.url, out, cdp_url=a.cdp, wait=a.wait)
+    print(json.dumps(r, ensure_ascii=False))
+    if not r.get("ok"):
+        sys.exit(1)
+    if a.download_only or a.no_upload:
+        if a.download_only:
+            return
+    if not a.no_upload:
+        mt_scripts = os.path.dirname(find_script("softkomik_ai_translate.py"))
+        p = run([sys.executable, find_script("softkomik_ai_translate.py"), "--dir", out,
+                 "--slug", a.slug, "--out", out + "_id", "--translator", a.translator,
+                 "--workers", str(a.workers)])
+        if p.returncode != 0:
+            sys.exit("translate gagal")
+        cbz = make_cbz(out + "_id")
+        print("cbz:", cbz)
+        if not do_upload(out + "_id", a.slug, a.chapter, a.title):
+            sys.exit("upload gagal")
+
+
+def cmd_nhentai(a):
+    cmd = [sys.executable, find_script("manga_to_translate.py"), a.target, "--slug", a.slug,
+           "--workers", str(a.workers)]
+    if a.chapter:
+        cmd += ["--chapter", str(a.chapter)]
+    if a.no_upload:
+        cmd += ["--no-upload"]
+    if a.note:
+        cmd += ["--note", a.note]
+    sys.exit(run(cmd).returncode)
+
+
+def cmd_download(a):
+    sys.path.insert(0, os.path.dirname(find_script("comix_cdp.py")))
+    import comix_cdp
+    cid = comix_cdp.parse_cid(a.url)
+    out = os.path.expanduser(a.out or f"~/downloads/comix/{cid}")
+    r = comix_cdp.download_chapter(a.url, out, cdp_url=a.cdp, wait=a.wait)
+    print(json.dumps(r, ensure_ascii=False))
+    sys.exit(0 if r.get("ok") else 1)
+
+
+def cmd_translate(a):
+    d = os.path.expanduser(a.dir)
+    cmd = [sys.executable, find_script("softkomik_ai_translate.py"), "--dir", d, "--slug", a.slug,
+           "--out", os.path.expanduser(a.out or d + "_id"), "--translator", a.translator,
+           "--workers", str(a.workers)]
+    if a.limit:
+        cmd += ["--limit", str(a.limit)]
+    if a.force:
+        cmd += ["--force"]
+    sys.exit(run(cmd).returncode)
+
+
+def cmd_upload(a):
+    d = os.path.expanduser(a.dir)
+    ok = do_upload(d, a.slug, a.chapter, a.title)
+    sys.exit(0 if ok else 1)
+
+
+def cmd_batch(a):
+    log = os.path.expanduser(a.log or f"~/{a.slug[:30]}_batch.log")
+    title = a.title or comic_title(a.slug)
+    cmd = [sys.executable, find_script("run_batch_chapters.py"), os.path.expanduser(a.pairs),
+           a.slug, title, log]
+    sys.exit(run(cmd).returncode)
+
+
+def cmd_status(a):
+    d = comic_detail(a.slug)
+    data = d.get("data") or {}
+    chs = sorted((c for c in (d.get("chapters") or []) if str(c.get("chapter", "")).isdigit()),
+                 key=lambda c: int(c["chapter"]))
+    print(f"title : {data.get('title')}")
+    print(f"slug  : {a.slug}")
+    print(f"chapter: {len(chs)} | latest: {data.get('latest_chapter')}")
+    for c in chs:
+        print(f"  ch{c['chapter']:>4}  id={c['_id']}  files={len(c.get('imageSrc') or [])}")
+    try:
+        bal = api("/api/member/balance")
+        print("balance:", json.dumps(bal)[:300])
+    except Exception as e:
+        print("balance: ?", e)
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="mt", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("comix", help="download comix.li + translate + upload (satu chapter)")
+    p.add_argument("url")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--chapter", default="1")
+    p.add_argument("--title", default="")
+    p.add_argument("--out", default="")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--translator", default="deepseek")
+    p.add_argument("--cdp", default=os.environ.get("CDP_URL", "http://127.0.0.1:9222"))
+    p.add_argument("--wait", type=float, default=45.0)
+    p.add_argument("--no-upload", action="store_true")
+    p.add_argument("--download-only", action="store_true")
+    p.set_defaults(func=cmd_comix)
+
+    p = sub.add_parser("nhentai", help="full flow untuk gallery nhentai (download+translate+upload)")
+    p.add_argument("target", help="id gallery atau URL nhentai.net/g/<id>/")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--chapter", default="")
+    p.add_argument("--note", default="")
+    p.add_argument("--workers", type=int, default=2)
+    p.add_argument("--no-upload", action="store_true")
+    p.set_defaults(func=cmd_nhentai)
+
+    p = sub.add_parser("download", help="download chapter comix.li saja")
+    p.add_argument("url")
+    p.add_argument("--out", default="")
+    p.add_argument("--cdp", default=os.environ.get("CDP_URL", "http://127.0.0.1:9222"))
+    p.add_argument("--wait", type=float, default=45.0)
+    p.set_defaults(func=cmd_download)
+
+    p = sub.add_parser("translate", help="translate folder halaman (1 credit/halaman)")
+    p.add_argument("dir")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--out", default="")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--translator", default="deepseek")
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--force", action="store_true")
+    p.set_defaults(func=cmd_translate)
+
+    p = sub.add_parser("upload", help="upload folder hasil translate sebagai chapter")
+    p.add_argument("dir")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--chapter", required=True)
+    p.add_argument("--title", default="")
+    p.set_defaults(func=cmd_upload)
+
+    p = sub.add_parser("batch", help="batch pairs.txt: translate -> cbz -> upload per chapter")
+    p.add_argument("pairs", help="file berisi baris '<comix_cid> <chapter>'")
+    p.add_argument("--slug", required=True)
+    p.add_argument("--title", default="")
+    p.add_argument("--log", default="")
+    p.set_defaults(func=cmd_batch)
+
+    p = sub.add_parser("status", help="daftar chapter + latest chapter + balance")
+    p.add_argument("slug")
+    p.set_defaults(func=cmd_status)
+
+    a = ap.parse_args()
+    a.func(a)
+
+
+if __name__ == "__main__":
+    main()
