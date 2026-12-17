@@ -111,7 +111,11 @@ Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href
 
 ## Jebakan operasional
 
-- **Sumber nhentai vs comix**: `run_batch_chapters.py` / `mt batch` mencari folder sumber di
+- **Zip > ~100 MB ditolak Cloudflare 413 `Payload Too Large`** di `add-chapter` (terukur: zip 385 MB
+  untuk 629 hal / majalah anthology). Tetap ter-translate & ter-zip normal — pecah hasil `_id` jadi
+  beberapa part ≤ ~85 MB (akumulasi ukuran file), upload tiap part sebagai chapter terpisah
+  (ch1..chN). 85 MB lolos 202; proses per part 100–150 hal bisa 4–10 menit `processing`.
+- - **Sumber nhentai vs comix**: `run_batch_chapters.py` / `mt batch` mencari folder sumber di
   `~/downloads/comix/<cid>` dulu, lalu `~/downloads/nhentai/<cid>_*`. Pair file cukup `<id> <chapter>`
   untuk dua-duanya.
 - **Job upload bisa hilang dari `/api/member/chapter-upload-jobs`** (list server dipotong; job lama
