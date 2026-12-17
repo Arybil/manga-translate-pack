@@ -111,6 +111,9 @@ Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href
 
 ## Jebakan operasional
 
+- **Sumber nhentai vs comix**: `run_batch_chapters.py` / `mt batch` mencari folder sumber di
+  `~/downloads/comix/<cid>` dulu, lalu `~/downloads/nhentai/<cid>_*`. Pair file cukup `<id> <chapter>`
+  untuk dua-duanya.
 - **Job upload bisa hilang dari `/api/member/chapter-upload-jobs`** (list server dipotong; job lama
   `gone` padahal chapter sudah masuk). Jangan anggap gagal — cek detail komik: chapter dengan nomor
   itu ada dan `imageSrc` terisi = completed. `run_batch_chapters.py` / `mt` sudah menangani ini.

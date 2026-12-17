@@ -59,11 +59,25 @@ def poll_job(jid, ch, timeout=900):
         time.sleep(10)
     return "timeout", ""
 
+def resolve_dir(cid):
+    """Folder sumber: downloads/comix/<cid> (comix.li) atau downloads/nhentai/<cid>_* (nhentai)."""
+    d = f"{HOME}/downloads/comix/{cid}"
+    if os.path.isdir(d):
+        return d
+    base = f"{HOME}/downloads/nhentai"
+    if os.path.isdir(base):
+        for name in sorted(os.listdir(base)):
+            p = os.path.join(base, name)
+            if name.startswith(cid + "_") and os.path.isdir(p):
+                return p
+    return d
+
+
 open(LOG, "w").close()
 log(f"=== START {len(PAIRS)} chapters ===")
 total_pages = 0
 for cid, ch in PAIRS:
-    d = f"{HOME}/downloads/comix/{cid}"
+    d = resolve_dir(cid)
     out = d + "_id"
     n_src = len([x for x in os.listdir(d) if x.lower().endswith((".webp", ".jpg", ".png"))])
     log(f"--- ch{ch} cid={cid} pages={n_src} translate...")
