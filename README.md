@@ -89,21 +89,26 @@ Untuk download comix.li butuh browser dengan remote debugging (mis. Steel Browse
    Untuk memeriksa hasil, jalankan `ls -lh ~/downloads/nhentai/`. Gallery bertag `lolicon` atau
    `shotacon` ditolak oleh downloader.
 
-5. **Jalankan translate, package, dan upload** dengan URL sumber dan slug komik tujuan:
+5. **Jalankan translate dan package** dengan URL sumber dan slug komik tujuan. Setelah selesai,
+   terminal interaktif akan meminta pilihan upload atau simpan lokal:
 
    ```bash
    mt nhentai "https://nhentai.net/g/<id>/" --slug <slug-komik>
    ```
 
-   Perintah ini memakai chapter berikutnya secara otomatis jika `--chapter` tidak diberikan.
-   Untuk berhenti setelah translate dan membuat CBZ tanpa upload:
+   Pilih `u` untuk langsung upload ke Softkomik, atau tekan Enter / pilih `s` untuk menyimpan
+   gambar terjemahan dan file `.cbz` di komputer saja. Tanpa terminal interaktif, hasil otomatis
+   disimpan lokal dan tidak diupload. Untuk melewati prompt, gunakan salah satu opsi berikut:
 
    ```bash
+   # langsung upload; chapter berikutnya dipilih otomatis bila --chapter tidak diberikan
+   mt nhentai "https://nhentai.net/g/<id>/" --slug <slug-komik> --upload
+
+   # simpan lokal saja
    mt nhentai "https://nhentai.net/g/<id>/" --slug <slug-komik> --no-upload
    ```
 
-   Translate menggunakan 1 AI credit per halaman. Jika tidak memakai `--no-upload`, periksa hasil
-   upload setelah proses selesai.
+   Translate menggunakan 1 AI credit per halaman.
 
 6. **Verifikasi chapter** di Softkomik:
 
@@ -116,9 +121,13 @@ Untuk download comix.li butuh browser dengan remote debugging (mis. Steel Browse
 ## Pakai (CLI manual)
 
 ```bash
-# satu chapter comix.li penuh: download + translate + cbz + upload + verify
+# satu chapter comix.li: download + translate + cbz, lalu pilih upload atau simpan lokal
 mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" \
     --slug <komik-slug> --chapter <n> [--title "Judul"] [--workers 4]
+
+# pilihan tanpa prompt: --upload atau --no-upload
+mt comix "<url-chapter>" --slug <komik-slug> --chapter <n> --upload
+mt comix "<url-chapter>" --slug <komik-slug> --chapter <n> --no-upload
 
 # hanya download
 mt download "https://comix.li/title/<slug>/<cid>-chapter-<n>" --out ~/downloads/comix/<cid>

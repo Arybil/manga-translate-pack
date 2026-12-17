@@ -40,8 +40,12 @@ Tiga script inti (semua di `scripts/`, ada di `$MT_SCRIPTS` / `~/` / `.local/sha
 ## Cara tercepat: CLI `mt`
 
 ```bash
-# satu chapter comix.li penuh (download + translate + cbz + upload + verify)
+# satu chapter comix.li: download + translate + cbz, then choose upload or local save
 mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" --slug <komik-slug> --chapter <n>
+
+# skip prompt and choose explicitly
+mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" --slug <komik-slug> --chapter <n> --upload
+mt comix "https://comix.li/title/<slug>/<cid>-chapter-<n>" --slug <komik-slug> --chapter <n> --no-upload
 
 mt status <komik-slug>          # chapter, latest, balance
 mt download "<comix-url>" [--out DIR]
@@ -68,8 +72,12 @@ cd ~/downloads/comix/<cid>_id && zip -q -0 ../<cid>_id_translated.cbz *_id.*
 python3 scripts/softkomik_upload_chapter.py --dir ~/downloads/comix/<cid>_id \
     --slug <slug> --title "<judul>" --chapter <n> [--note ""]
 
-# nhentai full flow
+# nhentai translate + package, then choose upload or local save in an interactive terminal
 python3 scripts/manga_to_translate.py https://nhentai.net/g/192845/1/ [--slug <slug>] [--limit 2]
+
+# skip the prompt and choose explicitly
+python3 scripts/manga_to_translate.py 192845 --slug <slug> --upload
+python3 scripts/manga_to_translate.py 192845 --slug <slug> --no-upload
 ```
 
 Output: `~/downloads/nhentai/<id>_<slug>/` & `<id>_<slug>_id/`, atau `~/downloads/comix/<cid>/` &

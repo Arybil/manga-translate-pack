@@ -145,6 +145,27 @@ def make_cbz(img_dir: str) -> str | None:
     return cbz
 
 
+def choose_upload_mode(requested: bool | None) -> bool:
+    if requested is not None:
+        return requested
+    if not sys.stdin.isatty():
+        print("non-interactive: simpan lokal tanpa upload")
+        return False
+
+    while True:
+        try:
+            answer = input("Upload hasil ke Softkomik sekarang? [u]pload / [s]impan lokal (default s): ")
+        except EOFError:
+            print("\ninput ditutup: simpan lokal tanpa upload")
+            return False
+        answer = answer.strip().casefold()
+        if answer in ("", "s", "simpan", "save"):
+            return False
+        if answer in ("u", "upload"):
+            return True
+        print("pilih 'u' untuk upload atau 's' untuk simpan lokal")
+
+
 def cmd_comix(a):
     cid = re.search(r"/(\d+)-chapter-\d+", a.url).group(1)
     out = os.path.expanduser(a.out or f"~/downloads/comix/{cid}")
@@ -154,20 +175,21 @@ def cmd_comix(a):
     print(json.dumps(r, ensure_ascii=False))
     if not r.get("ok"):
         sys.exit(1)
-    if a.download_only or a.no_upload:
-        if a.download_only:
-            return
-    if not a.no_upload:
-        mt_scripts = os.path.dirname(find_script("softkomik_ai_translate.py"))
-        p = run([sys.executable, find_script("softkomik_ai_translate.py"), "--dir", out,
-                 "--slug", a.slug, "--out", out + "_id", "--translator", a.translator,
-                 "--workers", str(a.workers)])
-        if p.returncode != 0:
-            sys.exit("translate gagal")
-        cbz = make_cbz(out + "_id")
-        print("cbz:", cbz)
+    if a.download_only:
+        return
+
+    p = run([sys.executable, find_script("softkomik_ai_translate.py"), "--dir", out,
+             "--slug", a.slug, "--out", out + "_id", "--translator", a.translator,
+             "--workers", str(a.workers)])
+    if p.returncode != 0:
+        sys.exit("translate gagal")
+    cbz = make_cbz(out + "_id")
+    print("cbz:", cbz)
+    if choose_upload_mode(a.upload):
         if not do_upload(out + "_id", a.slug, a.chapter, a.title):
             sys.exit("upload gagal")
+    else:
+        print("hasil terjemahan disimpan lokal:", out + "_id")
 
 
 def cmd_nhentai(a):
@@ -175,7 +197,9 @@ def cmd_nhentai(a):
            "--workers", str(a.workers)]
     if a.chapter:
         cmd += ["--chapter", str(a.chapter)]
-    if a.no_upload:
+    if a.upload is True:
+        cmd += ["--upload"]
+    elif a.upload is False:
         cmd += ["--no-upload"]
     if a.note:
         cmd += ["--note", a.note]
@@ -266,7 +290,12 @@ def main():
     p.add_argument("--translator", default="deepseek")
     p.add_argument("--cdp", default=os.environ.get("CDP_URL", "http://127.0.0.1:9222"))
     p.add_argument("--wait", type=float, default=45.0)
-    p.add_argument("--no-upload", action="store_true")
+    upload_group = p.add_mutually_exclusive_group()
+    upload_group.add_argument("--upload", dest="upload", action="store_true",
+                              help="langsung upload setelah translate (tanpa prompt)")
+    upload_group.add_argument("--no-upload", dest="upload", action="store_false",
+                              help="simpan hasil lokal, jangan upload")
+    p.set_defaults(upload=None)
     p.add_argument("--download-only", action="store_true")
     p.set_defaults(func=cmd_comix)
 
@@ -276,7 +305,12 @@ def main():
     p.add_argument("--chapter", default="")
     p.add_argument("--note", default="")
     p.add_argument("--workers", type=int, default=2)
-    p.add_argument("--no-upload", action="store_true")
+    upload_group = p.add_mutually_exclusive_group()
+    upload_group.add_argument("--upload", dest="upload", action="store_true",
+                              help="langsung upload setelah translate (tanpa prompt)")
+    upload_group.add_argument("--no-upload", dest="upload", action="store_false",
+                              help="simpan hasil lokal, jangan upload")
+    p.set_defaults(upload=None)
     p.set_defaults(func=cmd_nhentai)
 
     p = sub.add_parser("search", help="cari gallery nhentai tanpa AI")

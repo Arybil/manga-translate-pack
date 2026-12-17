@@ -174,6 +174,27 @@ def step_package(outdir: str) -> None:
     print(f"      {cbz} ({os.path.getsize(cbz)/1048576:.1f} MB, {len(imgs)} halaman)")
 
 
+def choose_upload_mode(requested: bool | None) -> bool:
+    if requested is not None:
+        return requested
+    if not sys.stdin.isatty():
+        print("      non-interactive: simpan lokal tanpa upload")
+        return False
+
+    while True:
+        try:
+            answer = input("Upload hasil ke Softkomik sekarang? [u]pload / [s]impan lokal (default s): ")
+        except EOFError:
+            print("\n      input ditutup: simpan lokal tanpa upload")
+            return False
+        answer = answer.strip().casefold()
+        if answer in ("", "s", "simpan", "save"):
+            return False
+        if answer in ("u", "upload"):
+            return True
+        print("      pilih 'u' untuk upload atau 's' untuk simpan lokal")
+
+
 def komik_detail(slug: str) -> dict:
     import urllib.request
     ck = env().get("SOFTKOMIK_COOKIE", "")
@@ -249,7 +270,12 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--limit", type=int, default=0, help="batasi N halaman (buat uji)")
     ap.add_argument("--no-package", action="store_true")
-    ap.add_argument("--no-upload", action="store_true", help="jangan upload chapter (default: upload)")
+    upload_group = ap.add_mutually_exclusive_group()
+    upload_group.add_argument("--upload", dest="upload", action="store_true",
+                              help="langsung upload setelah translate (tanpa prompt)")
+    upload_group.add_argument("--no-upload", dest="upload", action="store_false",
+                              help="simpan hasil lokal, jangan upload")
+    ap.set_defaults(upload=None)
     ap.add_argument("--chapter", default="", help="nomor chapter (default: lanjut dari chapter terakhir)")
     ap.add_argument("--note", default="", help="translator_note di chapter")
     args = ap.parse_args()
@@ -266,9 +292,11 @@ def main() -> None:
     step_translate(folder, slug, outdir, args)
     if not args.no_package:
         step_package(outdir)
-    if not args.no_upload:
+    if choose_upload_mode(args.upload):
         note = args.note or ""
         step_upload(outdir, slug, args.chapter, note)
+    else:
+        print(f"      disimpan lokal: {outdir}")
     print(f"\nselesai.\n  sumber : {folder}\n  hasil  : {outdir}\n  slug   : {slug}")
 
 
