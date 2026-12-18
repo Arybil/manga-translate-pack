@@ -58,6 +58,29 @@ mt nhentai 192845 --slug <slug> [--chapter N]
 `--title` kosong = diambil otomatis dari detail komik. `--note` default KOSONG (user minta cukup
 nomor chapter saja).
 
+## Batch multi-chapter — cek state dulu sebelum mulai
+
+User bisa minta rentang (`ch2-15`) padahal sebagian sudah diupload sesi sebelumnya dan pipeline
+lama masih jalan. Sebelum download/translate apa pun:
+
+1. Detail komik → nomor yang sudah ada: `GET /api/member/my-komik/<slug>` → root `chapters[]`,
+   field `chapter` = string zero-padded (`"006"`). Bandingkan dengan rentang yang diminta → kerjakan
+   hanya angka yang bolong (upload ulang = chapter dobel).
+2. Cek pipeline hidup: `ps aux | grep -E 'pipeline_|run_batch_chapters|comix_cdp|softkomik_ai_translate'`
+   dan log `~/.hermes/cache/scratch/batch_*.log` + `dl_*.log`. Kalau ada yang jalan, JANGAN mulai
+   ulang — pantau log itu sampai selesai, lalu verifikasi.
+3. File lokal bisa sudah lengkap: `~/downloads/comix/<cid>` / `<cid>_id` — resume translate memakai
+   `--out` yang sama (halaman yang ada dilewati, 0 credit).
+
+Pola 2-proses untuk banyak chapter (lebih cepat daripada `run_batch` seri): downloader menulis
+`chN OK files=<count>` ke log scratch; proses pipeline (translate → cbz → upload → poll) menunggu
+baris itu, jadi download chapter N+1 jalan sambil translate chapter N. `pairs.txt` (`<cid> <n>` dari
+`a[href*="-chapter-"]` halaman title comix) disimpan di scratch.
+
+Nunggu pipeline di terminal: foreground call terputus di ~420 dtk walau `timeout=600` — pecah wait
+loop ≤ ~5 menit per call (`for i in $(seq 1 34); do pgrep -f pipeline_... >/dev/null || break; sleep 10; done;
+tail ~/.hermes/cache/scratch/batch_*.log`), atau jalankan di background + notify.
+
 ## Tanpa CLI (script langsung)
 
 ```bash
@@ -111,6 +134,10 @@ Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href
 
 ## Jebakan operasional
 
+- **`~/.softkomik.env` cookie 401 padahal browser masih login**: token di browser segar. Ambil ulang tanpa
+  password: buka `member.softkomik.co/dashboard/my-komik` di Steel (:9222), `document.cookie` → regex
+  `tokkey=([^;]+)`, tulis balik ke env (chmod 600). API juga butuh **header `Cookie: tokkey=Bearer …`**;
+  kirim `Authorization` saja balas `401 Login diperlukan`.
 - **Zip > ~100 MB ditolak Cloudflare 413 `Payload Too Large`** di `add-chapter` (terukur: zip 385 MB
   untuk 629 hal / majalah anthology). Tetap ter-translate & ter-zip normal — pecah hasil `_id` jadi
   beberapa part ≤ ~85 MB (akumulasi ukuran file), upload tiap part sebagai chapter terpisah

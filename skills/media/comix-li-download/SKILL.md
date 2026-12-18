@@ -63,7 +63,10 @@ call. Setelah selesai `goto_url("about:blank")` untuk melepas memori.
 
 1. **Lazy load hanya jalan kalau yang scroll adalah reader sendiri** — `scrollTo`/`WheelEvent` sintetis
    tidak memicu (img tetap 3). Yang memicu: klik `.rpage-progress__seg` per halaman.
-2. **Halaman kosong** (`segments=0`, body kosong, html ~10KB) bukan 404 — navigate ulang + tunggu.
+3. **Halaman kosong** (`segments=0`, body kosong, html ~10KB) bukan 404 — navigate ulang + tunggu.
+3b. **`ok:true` tapi `files:0`** (segments > 0, dir kosong) — fetch batch di page context gagal tanpa
+   error. Retry chapter yang sama sekali lagi (hapus dir dulu); percobaan kedua normal. Selalu cek
+   `files > 0`, jangan percaya `ok` saja.
 3. **Daemon browser timeout** saat RAM penuh: `curl http://127.0.0.1:9222/json/list` →
    `curl http://127.0.0.1:9222/json/close/<id>` → `browser-harness --reload`; file yang sudah
    tertulis tetap ada, lanjutkan chapter yang terputus.

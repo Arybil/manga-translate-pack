@@ -22,8 +22,6 @@ save / ambil semua. Also for resume — existing files are skipped.
 ```bash
 python3 scripts/nhentai_dl.py 192845
 python3 scripts/nhentai_dl.py https://nhentai.net/g/192845/1/ --out ~/downloads/nhentai --workers 6
-mt search "kata kunci"
-mt nhentai-download 192845
 ```
 
 Output: `~/downloads/nhentai/<id>_<slug>/NNN.<ext>` + `<id>_<slug>.cbz` (store-only).
@@ -45,6 +43,20 @@ Output: `~/downloads/nhentai/<id>_<slug>/NNN.<ext>` + `<id>_<slug>.cbz` (store-o
 8. Concurrency 6 thread aman; retry 4× + backoff, tolak respons < 1000 byte.
 9. `cover.jpg` kadang gagal di curl (TLS/HTTP2) → ambil via `urllib` atau pakai halaman 1 sebagai cover.
 
+## Link nhentai.com (beda situs dari nhentai.net)
+
+Link `nhentai.com/en/comic/<slug>` bukan gallery id: situs itu di belakang Cloudflare (curl 403,
+Steel browser berhenti di "Just a moment…") dan bukan sumber pipeline. Jangan buka/tembak nhentai.com —
+resolve ke id nhentai.net lalu jalan normal:
+
+1. Ambil kata kunci dari slug (mis. `antyuumosaku-malcorond-meikko-na-syoujo-no-ehon-2-englishscanmtl`).
+2. `GET https://nhentai.net/api/v2/search?query=<2–4 kata kunci>` → cocokkan `english_title`
+   (slug = `judul-author-…` lowercase, tanda baca dibuang).
+3. Verifikasi sebelum download: `GET /api/v2/galleries/<id>` → cek `tags[].slug`. Ada `lolicon` /
+   `shotacon` → **tolak**. Tema pemerkosaan / sexual violence (tag `rape`, `drugged`, atau judul yang
+   jelas menyebut rape/assault ke orang tidur) → **tolak** juga. Baca judul + tags dulu, jangan
+   download dulu baru menolak.
+
 ## Verifikasi
 
 - `ls <dir> | wc -l` == `num_pages`; `find <dir> -type f -size -1k` == 0.
@@ -54,4 +66,5 @@ Output: `~/downloads/nhentai/<id>_<slug>/NNN.<ext>` + `<id>_<slug>.cbz` (store-o
 ## Note
 
 - Doc ini satu-satunya sumber untuk nhentai; pipeline lanjutnya ada di `manga-auto-translate`.
-- Konten bertag `lolicon`/`shotacon` ditolak — jangan download/translate/upload judul dengan tag itu.
+- Konten `lolicon`/`shotacon` dan pemerkosaan/sexual violence ditolak — jangan download/translate/
+  upload judul dengan tag/tema itu; cukup 1–2 kalimat alasan + tawarkan judul lain.

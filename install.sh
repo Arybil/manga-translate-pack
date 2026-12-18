@@ -31,7 +31,8 @@ cp "$SRC/scripts/"*.py "$BIN_DIR/"
 chmod +x "$BIN_DIR"/manga_to_translate.py "$BIN_DIR"/softkomik_ai_translate.py \
          "$BIN_DIR"/softkomik_upload_chapter.py "$BIN_DIR"/softkomik_create_comic.py \
          "$BIN_DIR"/run_batch_chapters.py "$BIN_DIR"/comix_cdp.py \
-         "$BIN_DIR"/nhentai_dl.py "$BIN_DIR"/nhentai_search.py 2>/dev/null || true
+         "$BIN_DIR"/nhentai_dl.py "$BIN_DIR"/nhentai_search.py \
+         "$BIN_DIR"/dl_generic.py "$BIN_DIR"/pipeline_generic.py 2>/dev/null || true
 
 install -m 755 "$SRC/bin/mt" "$CLI_DIR/mt"
 
@@ -45,7 +46,8 @@ python3 -c "import sys, py_compile; [py_compile.compile(p, doraise=True) for p i
   "$BIN_DIR"/manga_to_translate.py "$BIN_DIR"/softkomik_ai_translate.py \
   "$BIN_DIR"/softkomik_upload_chapter.py "$BIN_DIR"/softkomik_create_comic.py \
   "$BIN_DIR"/run_batch_chapters.py "$BIN_DIR"/comix_cdp.py \
-  "$BIN_DIR"/nhentai_dl.py "$BIN_DIR"/nhentai_search.py
+  "$BIN_DIR"/nhentai_dl.py "$BIN_DIR"/nhentai_search.py \
+  "$BIN_DIR"/dl_generic.py "$BIN_DIR"/pipeline_generic.py
 echo "== syntax OK"
 
 python3 - <<'PY'

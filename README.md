@@ -18,6 +18,9 @@ scripts/
   softkomik_upload_chapter.py# upload zip chapter ke komik (background job)
   softkomik_create_comic.py  # bikin judul komik baru
   run_batch_chapters.py      # batch pairs.txt: translate → cbz → upload → poll → verify
+  dl_generic.py              # downloader comix.li batch (pairs.txt) ke ~/downloads/comix/<cid>
+  pipeline_generic.py        # pipeline 2-proses: tunggu download → translate → cbz → upload → poll
+  bavel_split_upload.py      # upload zip besar dengan dipecah ≤85 MB per part (anti Cloudflare 413)
 skills/
   media/manga-auto-translate/    # skill: flow end-to-end
   media/comix-li-download/       # skill: download comix.li
@@ -156,6 +159,22 @@ mt status <komik-slug>
 ```
 
 Tanpa CLI, script bisa dipanggil langsung (`python3 scripts/softkomik_ai_translate.py --help`).
+
+### Batch paralel (banyak chapter sekaligus)
+
+Untuk rentang besar (mis. 16 chapter), download dan translate bisa jalan bersamaan:
+
+```bash
+printf '6884883 26\n6884988 27\n6885096 28\n' > pairs.txt
+# 1) downloader: tulis baris "chN OK files=<n>" ke log
+python3 scripts/dl_generic.py pairs.txt <comix-title-slug> dl.log &
+# 2) pipeline: tunggu baris itu, lalu translate → cbz → upload → poll per chapter
+python3 scripts/pipeline_generic.py pairs.txt <softkomik-slug> "Judul Komik" dl.log batch.log &
+```
+
+`pairs.txt` diambil dari halaman title comix (`a[href*="-chapter-"]` → `<cid> <n>`).
+Pipeline memverifikasi tiap job upload lewat `GET /api/member/my-komik/<slug>` dan
+menulis ringkasan `=== VERIFY chapters=N latest=NNN nums=[...]` di `batch.log`.
 
 ## Pakai lewat Hermes
 
