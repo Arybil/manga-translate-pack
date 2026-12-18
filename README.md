@@ -20,6 +20,8 @@ scripts/
   run_batch_chapters.py      # batch pairs.txt: translate → cbz → upload → poll → verify
   dl_generic.py              # downloader comix.li batch (pairs.txt) ke ~/downloads/comix/<cid>
   pipeline_generic.py        # pipeline 2-proses: tunggu download → translate → cbz → upload → poll
+  mangafire_cdp.py           # downloader mangafire.to via CDP (reader swiper lazy-load)
+  pipeline_mangafire.py      # pipeline mangafire: download → translate → cbz → upload → poll
   bavel_split_upload.py      # upload zip besar dengan dipecah ≤85 MB per part (anti Cloudflare 413)
 skills/
   media/manga-auto-translate/    # skill: flow end-to-end

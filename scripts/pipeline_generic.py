@@ -30,28 +30,43 @@ def run(cmd, timeout=3600):
     p = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=timeout)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
+def _num(x):
+    try:
+        return float(str(x).strip())
+    except Exception:
+        return None
+
 def chapter_exists(ch):
+    # label Softkomik di-zero-pad ("005", "0010", "002.3") -> bandingkan sebagai angka
     try:
         d = json.loads(urllib.request.urlopen(urllib.request.Request(
             f"https://member.softkomik.co/api/member/my-komik/{SLUG}", headers=H), timeout=30).read())
         for c in (d.get("chapters") or []):
-            if str(c.get("chapter", "")) == str(ch):
-                return bool(c.get("imageSrc"))
+            if _num(c.get("chapter")) is not None and _num(c.get("chapter")) == _num(ch) and c.get("imageSrc"):
+                return True
     except Exception as e:
         log(f"detail err {e}")
     return False
 
-def poll_job(jid, ch, timeout=1200):
+def poll_job(jid, ch, timeout=1800):
+    # jobs list di-cap 20 item -> kalau job hilang dari list, cek chapter-nya dulu
     t0 = time.time()
+    miss = 0
     while time.time() - t0 < timeout:
         try:
             d = json.loads(urllib.request.urlopen(urllib.request.Request(
                 "https://member.softkomik.co/api/member/chapter-upload-jobs", headers=H), timeout=30).read())
             j = [x for x in (d.get("data") or []) if x.get("job_id") == jid]
-            if not j:
-                return ("completed", "job gone from list; chapter verified") if chapter_exists(ch) else ("gone", "")
-            if j[0]["status"] in ("completed", "failed"):
-                return j[0]["status"], j[0].get("error_message") or ""
+            if j:
+                miss = 0
+                if j[0]["status"] in ("completed", "failed"):
+                    return j[0]["status"], j[0].get("error_message") or ""
+            else:
+                miss += 1
+                if chapter_exists(ch):
+                    return "completed", "job gone from list; chapter verified"
+                if miss >= 9:
+                    return "gone", "job hilang dari list dan chapter belum ada"
         except Exception as e:
             log(f"poll err {e}")
         time.sleep(10)
