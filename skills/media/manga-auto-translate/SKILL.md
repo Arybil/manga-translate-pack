@@ -18,11 +18,11 @@ User drops a manga link (comix.li chapter / nhentai gallery) plus a Softkomik co
 (`member.softkomik.co/dashboard/my-komik/<slug>`) and wants the chapter translated to Indonesian
 and uploaded. Deliverable = translated page images + .cbz, chapter live on Softkomik — not a plan.
 
-## Flow (2 sumber, 1 tujuan)
+## Flow (3 sumber, 1 tujuan)
 
 ```
 comix.li chapter ──(browser/CDP)──┐
-                                  ├─> translate (Softkomik AI, 1 credit/hal) ─> .cbz ─> upload chapter ─> poll job ─> verify
+mangafire chapter ──(CDP+curl)───┤─> translate (Softkomik AI, 1 credit/hal) ─> .cbz ─> upload chapter ─> poll job ─> verify
 nhentai gallery ──(API v2 HTTP)───┘
 ```
 
@@ -36,6 +36,8 @@ Tiga script inti (semua di `scripts/`, ada di `$MT_SCRIPTS` / `~/` / `.local/sha
 | `manga_to_translate.py` | orkestrator nhentai (download + resolve slug + translate + cbz + upload) |
 | `run_batch_chapters.py` | loop `pairs.txt` (`<cid> <chapter>`): translate → cbz → upload → poll |
 | `softkomik_create_comic.py` | bikin judul baru kalau slug belum ada |
+| `mangafire_cdp.py` | download chapter mangafire.to via CDP (swiper slide + curl `Referer`) |
+| `pipeline_mangafire.py` | loop `pairs.txt` mangafire (`<chapter-slug> <n>`) → download → translate → cbz → upload → poll |
 
 ## Cara tercepat: CLI `mt`
 
@@ -77,9 +79,34 @@ Pola 2-proses untuk banyak chapter (lebih cepat daripada `run_batch` seri): down
 baris itu, jadi download chapter N+1 jalan sambil translate chapter N. `pairs.txt` (`<cid> <n>` dari
 `a[href*="-chapter-"]` halaman title comix) disimpan di scratch.
 
+Script siap pakai: `scripts/dl_generic.py <pairs> <comix-title-slug> <dl.log>` jadi background +
+`scripts/pipeline_generic.py <pairs> <softkomik-slug> "<judul>" <dl.log> <batch.log>` background
+(keduanya ada di repo `Arybil/manga-translate-skills`, `~/manga-translate-pack/scripts`, dan `~`).
+
+**Chapter desimal**: kalau comix punya chapter desimal di dalam rentang (mis. 30.5 di antara 30–31),
+ikut upload juga (`--chapter 30.5`) — Softkomik menerimanya (nomor tersimpan sebagai string, mis.
+`"030.5"`). Nomor chapter di API berupa string zero-padded (`"026"`, `"030.5"`) — panggil `float()`
+sebelum sort/filter, jangan regex angka polos.
+
+**Label angka 10 tidak 3 digit**: upload `--chapter 10` tersimpan sebagai `"0010"` sementara 9 dan 11
+tetap `"009"` / `"011"`; chapter lama bisa punya label lain untuk angka sama (mis. `"010"`).
+Bandingkan selalu numerik (`int(float(label))`) dan hitung duplikat dengan `Counter` atas angka itu —
+jangan menyimpulkan ch10 hilang/dobel cuma dari bentuk string labelnya.
+
+**Komik ada tapi 0 chapter** (`chapters: []`, 200) itu sah — langsung upload chapter pertama, tidak
+perlu bikin komik baru.
+
 Nunggu pipeline di terminal: foreground call terputus di ~420 dtk walau `timeout=600` — pecah wait
 loop ≤ ~5 menit per call (`for i in $(seq 1 34); do pgrep -f pipeline_... >/dev/null || break; sleep 10; done;
 tail ~/.hermes/cache/scratch/batch_*.log`), atau jalankan di background + notify.
+
+## Repo publik & sinkronisasi
+
+- https://github.com/Arybil/manga-translate-skills — assembled skill pack (skills/ + scripts/ + bin/mt + install.sh), repo utama.
+- https://github.com/Arybil/manga-translate-pack — pack lama (isi sama + riwayat commit).
+
+Setelah mengubah SKILL.md di `~/.hermes/skills`, salin juga ke `skills/<...>/SKILL.md` di
+`~/manga-translate-pack`, commit, push — dua repo itu sekarang punya skill yang sama.
 
 ## Tanpa CLI (script langsung)
 
@@ -111,6 +138,23 @@ di `GET /api/member/my-komik/<slug>`.
 
 Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href*="-chapter-"]`:
 `/title/<slug>/<cid>-chapter-<n>` → pasangan `("<cid>", "<n>")`. Ambil lewat browser (Cloudflare).
+List ber-paginasi (`&page=N`): ambil semua halaman sampai link mau berulang (44 chapter = page 1–4),
+dedupe per href lalu sort numerik. Kalau judul comix beda dari judul Softkomik (judul EN vs judul
+lokal) cek alt title di detail komik Softkomik dulu sebelum menyimpulkan salah judul.
+
+## Mangafire: sumber chapter ketiga
+
+URL chapter: `mangafire.to/title/<id>-<slug>/chapter/<chapter-slug>` — slug huruf acak, bukan nomor.
+Reader = swiper lazy-load; jumlah slide ≠ jumlah halaman (slide spread bisa 2 gambar).
+
+```bash
+python3 ~/mangafire_cdp.py <chapter-slug|url> --out ~/downloads/mangafire/<chapter-slug>
+python3 ~/pipeline_mangafire.py <pairs> <softkomik-slug> "<judul>" <log>
+```
+
+`pairs` mangafire = baris `<chapter-slug> <nomor>` (bukan cid angka). Output: `~/downloads/mangafire/
+<slug>/` → `<slug>_id/` → `<slug>_id_translated.cbz`. Selector, curl Referer, dan detail opsi:
+`references/mangafire.md`.
 
 ## Prasyarat
 
@@ -145,9 +189,11 @@ Daftar chapter = halaman title (`?group_id=…` kalau multi-group), link `a[href
 - - **Sumber nhentai vs comix**: `run_batch_chapters.py` / `mt batch` mencari folder sumber di
   `~/downloads/comix/<cid>` dulu, lalu `~/downloads/nhentai/<cid>_*`. Pair file cukup `<id> <chapter>`
   untuk dua-duanya.
-- **Job upload bisa hilang dari `/api/member/chapter-upload-jobs`** (list server dipotong; job lama
-  `gone` padahal chapter sudah masuk). Jangan anggap gagal — cek detail komik: chapter dengan nomor
-  itu ada dan `imageSrc` terisi = completed. `run_batch_chapters.py` / `mt` sudah menangani ini.
+- **Job upload bisa hilang dari `/api/member/chapter-upload-jobs`** (list server dipotong: cuma ~20
+  job terakhir). Jangan anggap gagal — cek detail komik: chapter dengan nomor itu ada dan `imageSrc`
+  terisi = completed. `run_batch_chapters.py` / `mt` sudah menangani ini; `pipeline_generic.py`
+  membandingkan nomor chapter sebagai angka (label `"005"` vs argumen `5`) lalu tetap poll 9× sebelum
+  menyatakan `gone`.
 - **Ekstensi hasil ikut sumber** (`.webp` → `.webp`). Jangan hardcode `.jpg`.
 - **Halaman tinggi dipecah server**: N halaman sumber → ~2N file (`-part-0001/-part-0002` + banner
   `99999.webp`). Normal, bukan duplikat. Verifikasi pakai jumlah halaman sumber, bukan `imageSrc`.
